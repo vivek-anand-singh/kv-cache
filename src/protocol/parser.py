@@ -8,7 +8,7 @@ Students must implement:
 - format_response(): Format a Response object into a protocol string
 """
 
-from .commands import Command, CommandType, Response
+from .commands import Command, CommandType, Response, ResponseStatus
 from ..config.settings import settings
 
 
@@ -69,7 +69,27 @@ class ProtocolParser:
             - Handle errors gracefully (return UNKNOWN command)
         """
         # === TODO START: Implement parse_request ===
-        raise NotImplementedError("TODO: Implement this method")
+        raw = data
+        data = data.strip()
+        if not data:
+            return Command(CommandType.UNKNOWN)
+        parts = data.split()
+        cmd_type_str = parts[0].upper()
+        if cmd_type_str == CommandType.PUT.name:
+            return self._parse_put(parts, raw)
+        elif cmd_type_str == CommandType.GET.name:
+            return self._parse_get(parts, raw)
+        elif cmd_type_str == CommandType.DELETE.name:
+            return self._parse_delete(parts, raw)
+        elif cmd_type_str == CommandType.EXISTS.name:
+            return self._parse_exists(parts, raw)
+        elif cmd_type_str == CommandType.QUIT.name:
+            if len(parts) == 1:
+                return Command(CommandType.QUIT, raw=raw)
+            else:
+                return Command(CommandType.UNKNOWN)
+        else:
+            return Command(CommandType.UNKNOWN)
         # === TODO END ===
 
     def _parse_put(self, parts: list, raw: str) -> Command:
@@ -86,7 +106,21 @@ class ProtocolParser:
             Command object for PUT, or UNKNOWN if invalid
         """
         # === TODO START: Implement _parse_put ===
-        raise NotImplementedError("TODO: Implement this method")
+        if len(parts) < 3 or len(parts) > 4:
+            return Command(CommandType.UNKNOWN)
+        key = parts[1]
+        value = parts[2]
+        ttl = 0
+        if len(key) > self.max_key_length or len(value) > self.max_value_length:
+            return Command(CommandType.UNKNOWN)
+        if len(parts) == 4:
+            try:
+                ttl = int(parts[3])
+                if ttl < 0:
+                    return Command(CommandType.UNKNOWN)
+            except ValueError:
+                return Command(CommandType.UNKNOWN)
+        return Command(CommandType.PUT, key=key, value=value, ttl=ttl, raw=raw)
         # === TODO END ===
 
     def _parse_get(self, parts: list, raw: str) -> Command:
@@ -96,7 +130,12 @@ class ProtocolParser:
         Format: GET <key>
         """
         # === TODO START: Implement _parse_get ===
-        raise NotImplementedError("TODO: Implement this method")
+        if len(parts) != 2:
+            return Command(CommandType.UNKNOWN)
+        key = parts[1]
+        if len(key) > self.max_key_length:
+            return Command(CommandType.UNKNOWN)
+        return Command(CommandType.GET, key=key, raw=raw)
         # === TODO END ===
 
     def _parse_delete(self, parts: list, raw: str) -> Command:
@@ -106,7 +145,12 @@ class ProtocolParser:
         Format: DELETE <key>
         """
         # === TODO START: Implement _parse_delete ===
-        raise NotImplementedError("TODO: Implement this method")
+        if len(parts) != 2:
+            return Command(CommandType.UNKNOWN)
+        key = parts[1]
+        if len(key) > self.max_key_length:
+            return Command(CommandType.UNKNOWN)
+        return Command(CommandType.DELETE, key=key, raw=raw) 
         # === TODO END ===
 
     def _parse_exists(self, parts: list, raw: str) -> Command:
@@ -116,7 +160,12 @@ class ProtocolParser:
         Format: EXISTS <key>
         """
         # === TODO START: Implement _parse_exists ===
-        raise NotImplementedError("TODO: Implement this method")
+        if len(parts) != 2:
+            return Command(CommandType.UNKNOWN)
+        key = parts[1]
+        if len(key) > self.max_key_length:
+            return Command(CommandType.UNKNOWN)
+        return Command(CommandType.EXISTS, key=key, raw=raw)
         # === TODO END ===
 
     def format_response(self, response: Response) -> str:
@@ -145,5 +194,15 @@ class ProtocolParser:
             - Always end with newline character
         """
         # === TODO START: Implement format_response ===
-        raise NotImplementedError("TODO: Implement this method")
+        if response.status == ResponseStatus.OK:
+            if response.value is not None:
+                return f"OK {response.value}\n"
+            elif response.message:
+                return f"OK {response.message}\n"
+            else:
+                return "OK\n"
+        elif response.status == ResponseStatus.ERROR:
+            return f"ERROR {response.message}\n"
+        else:
+            return "ERROR unknown response\n"
         # === TODO END ===
