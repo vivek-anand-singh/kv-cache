@@ -48,7 +48,7 @@ class KVStore:
         self.max_size = max_size if max_size is not None else settings.MAX_KEYS
 
         # === TODO START: Initialize internal storage ===
-        raise NotImplementedError("TODO: Implement this method")
+        self._store = OrderedDict()
         # === TODO END ===
 
     def put(self, key: str, value: str, ttl: int = 0) -> bool:
@@ -72,7 +72,10 @@ class KVStore:
                   evict LRU item if cache full when adding new key
         """
         # === TODO START: Implement put with TTL and LRU ===
-        raise NotImplementedError("TODO: Implement this method")
+        self._store[key] = (value, time.time() + ttl if ttl > 0 else 0)
+        self._store.move_to_end(key)
+
+        return True
         # === TODO END ===
 
     def get(self, key: str) -> Optional[str]:
@@ -93,7 +96,16 @@ class KVStore:
         - Task 5: Update LRU order - move accessed key to most recent
         """
         # === TODO START: Implement get with TTL check and LRU update ===
-        raise NotImplementedError("TODO: Implement this method")
+        if key in self._store:
+            value, expires_at = self._store[key]
+            if expires_at == 0 or expires_at > time.time():
+                # Move to end to mark as recently used
+                self._store.move_to_end(key)
+                return value
+            else:
+                # Key has expired
+                del self._store[key]
+        return None
         # === TODO END ===
 
     def delete(self, key: str) -> bool:
@@ -113,7 +125,15 @@ class KVStore:
         - Task 4: Expired keys should be treated as non-existent (return False)
         """
         # === TODO START: Implement delete with expiration check ===
-        raise NotImplementedError("TODO: Implement this method")
+        if key in self._store:
+            value, expires_at = self._store[key]
+            if expires_at == 0 or expires_at > time.time():
+                del self._store[key]
+                return True
+            else:
+                # Key has expired
+                del self._store[key]
+        return False
         # === TODO END ===
 
     def exists(self, key: str) -> bool:
@@ -133,7 +153,14 @@ class KVStore:
         - Task 4: Return False for expired keys; perform lazy cleanup
         """
         # === TODO START: Implement exists with expiration check ===
-        raise NotImplementedError("TODO: Implement this method")
+        if key in self._store:
+            value, expires_at = self._store[key]
+            if expires_at == 0 or expires_at > time.time():
+                return True
+            else:
+                # Key has expired
+                del self._store[key]
+        return False
         # === TODO END ===
 
     def size(self) -> int:
@@ -150,7 +177,7 @@ class KVStore:
     def clear(self) -> None:
         """Remove all keys from the store."""
         # === TODO START: Implement clear ===
-        raise NotImplementedError("TODO: Implement this method")
+        self._store.clear()
         # === TODO END ===
 
     def cleanup_expired(self) -> int:
@@ -166,7 +193,14 @@ class KVStore:
         Task 4 Bonus: Implement this for active expiration cleanup.
         """
         # === TODO START: Implement cleanup_expired (Bonus) ===
-        raise NotImplementedError("TODO: Implement this method")
+        now = time.time()
+        expired_keys = []
+        for key, (_, expires_at) in self._store.items():
+            if 0 < expires_at < now:
+                expired_keys.append(key)
+        for key in expired_keys:
+            del self._store[key]
+        return len(expired_keys)
         # === TODO END ===
 
     def get_stats(self) -> Dict[str, Any]:
