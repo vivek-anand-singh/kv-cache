@@ -113,7 +113,39 @@ class KVServer:
         - Handle ConnectionResetError and other exceptions
         """
         # === TODO START: Implement handle_client ===
-        raise NotImplementedError("TODO: Implement this method")
+        addr = writer.get_extra_info('peername')
+        logger.info(f"Connection from {addr}")
+        self._connection_count += 1
+        
+        try:
+            while True:
+                data = await reader.readline()
+                
+                if not data:
+                    break
+                
+                try:
+                    command_str = data.decode()
+                except Exception as e:
+                    response = Response.error("error decoding command")
+                    writer.write(self.parser.format_response(response).encode())
+                    await writer.drain()
+                
+                command = self.parser.parse_request(command_str)
+                self._total_requests += 1
+                
+                if command.type == CommandType.QUIT:
+                    break
+                
+                response = self._execute_command(command)
+                writer.write(self.parser.format_response(response).encode())
+                await writer.drain()
+        except Exception as e:
+            logger.error(f"Error handling client {addr}: {e}")
+        finally:
+            writer.close()
+            await writer.wait_closed()
+            logger.info(f"Connection closed: {addr}")
         # === TODO END ===
 
     def _execute_command(self, command) -> Response:
@@ -130,7 +162,26 @@ class KVServer:
             Response object with the result
         """
         # === TODO START: Implement _execute_command ===
-        raise NotImplementedError("TODO: Implement this method")
+        if command.type == CommandType.GET:
+            value = self.store.get(command.key)
+            if value is not None:
+                return Response.value_response(value)
+            else:
+                return Response.key_not_found()
+        elif command.type == CommandType.PUT:
+            self.store.put(command.key, command.value, command.ttl)
+            return Response.stored()
+        elif command.type == CommandType.DELETE:
+            success = self.store.delete(command.key)
+            if success:
+                return Response.deleted()
+            else:
+                return Response.key_not_found()
+        elif command.type == CommandType.EXISTS:
+            exists = self.store.exists(command.key)
+            return Response.exists_response(exists)
+        else:
+            return Response.error("unknown command")
         # === TODO END ===
 
     async def start(self) -> None:
@@ -151,7 +202,24 @@ class KVServer:
             asyncio.run(server.start())
         """
         # === TODO START: Implement start ===
-        raise NotImplementedError("TODO: Implement this method")
+        self._server = await asyncio.start_server(
+            self.handle_client,
+            host=self.host,
+            port=self.port
+        )
+        self._running = True
+        addr = self._server.sockets[0].getsockname()
+
+        logger.info(f'Serving on {addr}')
+
+        try:
+            await self._server.serve_forever()
+        except asyncio.CancelledError:
+            logger.info("Server is shutting down")
+        finally:
+            self._running = False
+            self._server.close()
+            await self._server.wait_closed()
         # === TODO END ===
 
     async def stop(self) -> None:
@@ -161,7 +229,11 @@ class KVServer:
         Closes the server and waits for it to fully shut down.
         """
         # === TODO START: Implement stop ===
-        raise NotImplementedError("TODO: Implement this method")
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._running = False
+            logger.info("Server has been stopped")
         # === TODO END ===
 
     def is_running(self) -> bool:
