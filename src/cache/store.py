@@ -72,6 +72,8 @@ class KVStore:
                   evict LRU item if cache full when adding new key
         """
         # === TODO START: Implement put with TTL and LRU ===
+        if key not in self._store and len(self._store) >= self.max_size:
+            self._store.popitem(last=False)
         self._store[key] = (value, time.time() + ttl if ttl > 0 else 0)
         self._store.move_to_end(key)
 
