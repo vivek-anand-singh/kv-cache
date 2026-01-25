@@ -15,6 +15,7 @@ LRU Concept:
 Students must implement all methods marked with TODO.
 """
 
+import time
 from collections import OrderedDict
 from typing import Optional, Tuple, Any, Dict, List
 
@@ -56,6 +57,10 @@ class LRUEvictionPolicy:
         self._cache = OrderedDict()
         # === TODO END ===
 
+    # def __contains__(self, key: str) -> bool:
+    #     """Support 'in' operator for checking key existence."""
+    #     return key in self._cache
+
     def get(self, key: str) -> Optional[Any]:
         """
         Get an item and mark it as recently used.
@@ -75,19 +80,22 @@ class LRUEvictionPolicy:
         # === TODO START: Implement LRU get ===
         if key not in self._cache:
             return None
-        value = self._cache.get(key)
+        value, expires_at = self._cache.get(key)
+        if expires_at > 0 and time.time() > expires_at:
+            del self._cache[key]
+            return None
         self._cache.move_to_end(key)
         return value
         # === TODO END ===
 
-    def put(self, key: str, value: Any) -> Optional[str]:
+    def put(self, key: str, value: Any, expires_at: float = 0) -> Optional[str]:
         """
         Put an item and handle eviction if necessary.
 
         Args:
             key: The key to store
             value: The value to store
-
+            expires_at: Expiration timestamp (0 = no expiration)
         Returns:
             The evicted key if eviction occurred, None otherwise
 
@@ -99,7 +107,7 @@ class LRUEvictionPolicy:
         - Add new item at end (most recently used)
         """
         # === TODO START: Implement LRU put ===
-        self._cache[key] = value
+        self._cache[key] = (value, expires_at)
         self._cache.move_to_end(key)
 
         evicted_key = None
@@ -121,10 +129,14 @@ class LRUEvictionPolicy:
         Time Complexity: O(1)
         """
         # === TODO START: Implement delete ===
-        if key in self._cache:
+        if key not in self._cache:
+            return False
+        _, expires_at = self._cache.get(key)
+        if expires_at > 0 and time.time() > expires_at:
             del self._cache[key]
-            return True
-        return False
+            return False
+        del self._cache[key]
+        return True
         # === TODO END ===
 
     def contains(self, key: str) -> bool:
@@ -142,7 +154,13 @@ class LRUEvictionPolicy:
         Note: This does NOT update the LRU order, unlike get().
         """
         # === TODO START: Implement contains ===
-        return key in self._cache
+        if key not in self._cache:
+            return False
+        _, expires_at = self._cache.get(key)
+        if expires_at > 0 and time.time() > expires_at:
+            del self._cache[key]
+            return False
+        return True
         # === TODO END ===
 
     def peek(self, key: str) -> Optional[Any]:
@@ -160,7 +178,12 @@ class LRUEvictionPolicy:
         Note: Unlike get(), this does NOT move the key to MRU position.
         """
         # === TODO START: Implement peek ===
-        return self._cache.get(key)
+        if key not in self._cache:
+            return None
+        value, expires_at = self._cache.get(key)
+        if expires_at > 0 and time.time() > expires_at:
+            return None
+        return value
         # === TODO END ===
 
     def evict_lru(self) -> Optional[Tuple[str, Any]]:
@@ -175,7 +198,8 @@ class LRUEvictionPolicy:
         # === TODO START: Implement evict_lru ===
         if not self._cache:
             return None
-        return self._cache.popitem(last=False)
+        key, (value, _) = self._cache.popitem(last=False)
+        return (key, value)
         # === TODO END ===
 
     def get_lru_key(self) -> Optional[str]:
@@ -235,10 +259,35 @@ class LRUEvictionPolicy:
 
     def get_stats(self) -> Dict[str, Any]:
         """Get cache statistics."""
+        current_time = time.time()
+        expired_count = 0
+        for key, (value, expires_at) in self._cache.items():
+            if expires_at > 0 and current_time > expires_at:
+                expired_count += 1
+        total = len(self._cache)
         return {
-            "size": len(self._cache),
+            "size": total,
             "max_size": self.max_size,
-            "utilization": len(self._cache) / self.max_size if self.max_size > 0 else 0,
+            "utilization": total / self.max_size if self.max_size > 0 else 0,
             "lru_key": self.get_lru_key(),
             "mru_key": self.get_mru_key(),
+            "total_keys": total,
+            "expired_keys": expired_count,
+            "active_keys": total - expired_count,
         }
+
+    def cleanup_expired(self) -> int:
+        """
+        Remove all expired keys from the cache.
+
+        Returns:
+            Number of keys removed
+        """
+        current_time = time.time()
+        expired_keys = []
+        for key, (value, expires_at) in self._cache.items():
+            if expires_at > 0 and current_time > expires_at:
+                expired_keys.append(key)
+        for key in expired_keys:
+            del self._cache[key]
+        return len(expired_keys)
