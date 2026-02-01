@@ -217,7 +217,7 @@ CLUSTER_NODES: dict = field(default_factory=lambda: {
 })
 ```
 
-### 3. Replication Infinite Loop
+### 3. Replication Infinite Loop ⭐ (Hardest Challenge)
 
 **Problem:** When a client sends a write to a replica node:
 1. Replica forwards to primary
