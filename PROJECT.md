@@ -237,3 +237,52 @@ CLUSTER_NODES: dict = field(default_factory=lambda: {
 **Solution:** The `_REPLICATE` prefix acts as a marker. When the primary replicates, it prepends `_REPLICATE ` to the command. The replica checks for this prefix and handles accordingly.
 
 ---
+
+## Part B: Research Write-up
+
+### 1. Failure Detection
+
+**How to detect a crashed node:**
+Nodes send periodic "heartbeat" messages to each other. If Node A doesn't receive a heartbeat from Node B within a timeout period (e.g., 15 seconds), it suspects Node B has failed.
+
+**Crashed vs slow node:**
+This is fundamentally hard to distinguish. A crashed node never responds, while a slow node (overloaded CPU, network congestion) responds eventually. The problem is: if a node doesn't respond in 5 seconds, is it dead or just slow? You can't know for certain. Systems use timeouts as arbitrary cutoffs—short timeouts detect failures quickly but may falsely flag slow nodes; long timeouts reduce false positives but delay real failure detection.
+
+**How Redis Cluster handles this:**
+Redis uses a gossip protocol with two failure states. First, a node marks another as **PFAIL** (Possible Failure) if it can't reach it for `cluster-node-timeout` milliseconds. This is just one node's opinion. The node only gets marked as **FAIL** (confirmed dead) when a majority of master nodes agree it's unreachable. This voting prevents false failovers caused by network issues on a single node. Once marked FAIL, the cluster triggers automatic failover to promote a replica.
+
+### 2. Consistency vs Availability Trade-offs
+
+**Synchronous vs asynchronous replication:**
+Our implementation uses synchronous replication—we wait for the replica to acknowledge before returning success to the client. This is safer but slower. Asynchronous replication returns success immediately after the primary writes, replicating in the background. Async is faster (lower latency) but riskier.
+
+| Aspect | Synchronous | Asynchronous |
+|--------|-------------|--------------|
+| Latency | Higher (wait for replica) | Lower (return immediately) |
+| Durability | Stronger (data on 2 nodes) | Weaker (might lose recent writes) |
+| Availability | Lower (fails if replica down) | Higher (works if primary up) |
+
+**When you lose data with async replication:**
+Data loss happens when the primary dies before replicating recent writes. Example: Client writes key "X", primary acknowledges, primary crashes before sending to replica, replica gets promoted—key "X" is lost forever. The "replication lag" (time between primary write and replica receiving it) determines how much data you can lose. Redis calls this the "window of inconsistency."
+
+**Redis Cluster consistency guarantees:**
+Redis Cluster uses asynchronous replication by default, so it does NOT guarantee strong consistency. It provides "eventual consistency"—replicas will eventually have the same data as the primary, but there's a window where they may differ. Redis explicitly trades consistency for availability and performance. For applications needing stronger guarantees, Redis offers the WAIT command to block until N replicas acknowledge a write, essentially making that specific write synchronous.
+
+### 3. Dynamic Cluster Membership
+
+**Adding a new node to a running cluster:**
+In our simple implementation, adding a node means updating `settings.py` with the new node's address and shard assignments, then restarting all nodes. This works but requires downtime. A production system would: (1) start the new node and have it join the cluster's gossip network, (2) assign it responsibility for some shards, and (3) migrate data to it—all while the cluster keeps serving requests.
+
+With consistent hashing (hash ring), adding a node means inserting it at a position on the ring. Only keys that fall between the new node and its predecessor need to move. Without consistent hashing (our `hash % N` approach), adding a node changes N, so nearly ALL keys rehash to different nodes—a much bigger disruption.
+
+**Rebalancing data across nodes:**
+When a new node joins, existing nodes must transfer some of their keys to it. This happens in the background while serving requests. The challenge is handling requests for keys mid-migration: the old node might get a request for a key it just transferred. Solutions include (1) redirecting clients with MOVED errors, or (2) proxying the request to the new owner.
+
+**Slot migration in Redis Cluster:**
+Redis divides the keyspace into 16,384 fixed "slots" (not shards). Each key hashes to a slot: `slot = CRC16(key) % 16384`. Slots are assigned to nodes. To migrate slot 5000 from Node A to Node B:
+1. Mark slot 5000 as MIGRATING on Node A, IMPORTING on Node B
+2. Move keys one by one from A to B using the MIGRATE command
+3. During migration: if a key exists on A, serve it; if not, redirect to B with ASK
+4. Once empty, update slot ownership in cluster config
+
+This slot-based approach means adding/removing nodes only requires reassigning slots, not rehashing all keys.
