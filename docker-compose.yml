@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+  node0:
+    build: .
+    container_name: kv-cache-node0
+    environment:
+      - KV_CACHE_NODE_ID=0
+      - KV_CACHE_DEBUG=true
+    ports:
+      - "7171:7171"
+    networks:
+      - kv-network
+    healthcheck:
+      test: ["CMD", "echo", "EXISTS healthcheck", "|", "nc", "-w", "2", "localhost", "7171"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  node1:
+    build: .
+    container_name: kv-cache-node1
+    environment:
+      - KV_CACHE_NODE_ID=1
+      - KV_CACHE_DEBUG=true
+    ports:
+      - "7172:7171"
+    networks:
+      - kv-network
+    healthcheck:
+      test: ["CMD", "echo", "EXISTS healthcheck", "|", "nc", "-w", "2", "localhost", "7171"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  node2:
+    build: .
+    container_name: kv-cache-node2
+    environment:
+      - KV_CACHE_NODE_ID=2
+      - KV_CACHE_DEBUG=true
+    ports:
+      - "7173:7171"
+    networks:
+      - kv-network
+    healthcheck:
+      test: ["CMD", "echo", "EXISTS healthcheck", "|", "nc", "-w", "2", "localhost", "7171"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  kv-network:
+    driver: bridge
