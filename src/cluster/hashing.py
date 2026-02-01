@@ -54,3 +54,29 @@ def is_local_key(key: str) -> bool:
         True if this node is the primary, False otherwise
     """
     return get_primary_node(key) == settings.NODE_ID
+
+def get_replica_node(key: str) -> int:
+    """
+    Get the replica node ID for a given key.
+
+    Args:
+        key: The key to find the replica for
+
+    Returns:
+        Node ID that is replica for this key's shard
+    """
+    shard_id = get_shard(key)
+    return settings.SHARD_REPLICA[shard_id]
+
+
+def is_replica_node(key: str) -> bool:
+    """
+    Check if this node is the replica for the given key.
+
+    Args:
+        key: The key to check
+
+    Returns:
+        True if this node is the replica, False otherwise
+    """
+    return get_replica_node(key) == settings.NODE_ID

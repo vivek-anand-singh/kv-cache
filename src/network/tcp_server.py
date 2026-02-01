@@ -23,7 +23,7 @@ from ..cache.store import KVStore
 from ..config.settings import settings
 from ..protocol.commands import CommandType, Response
 from ..protocol.parser import ProtocolParser
-from ..cluster.hashing import get_primary_node, is_local_key
+from ..cluster.hashing import get_primary_node, is_local_key, get_replica_node, is_replica_node
 from ..cluster.forwarder import forward_request
 
 # Configure logging
@@ -142,27 +142,56 @@ class KVServer:
                 if command.type == CommandType.QUIT:
                     break
 
-                # Check if we need to forward this request
-                if command.key and not is_local_key(command.key):
-                    # Forward to the correct node
-                    target_node = get_primary_node(command.key)
-                    logger.debug(f"Forwarding request for key '{command.key}' to node {target_node}")
-                    response_str = await forward_request(target_node, command_str)
-                    writer.write((response_str + '\n').encode())
-                    await writer.drain()
+                # Route to appropriate handler
+                is_primary = command.key and is_local_key(command.key)
+                is_replica = command.key and is_replica_node(command.key)
+
+                if command.key and not is_primary and not is_replica:
+                    await self._forward_to_primary(command, command_str, writer)
+                elif is_primary:
+                    await self._handle_as_primary(command, command_str, writer)
                 else:
-                    # Handle locally
-                    logger.debug(f"Handling locally: key '{command.key}' on node {settings.NODE_ID}")
-                    response = self._execute_command(command)
-                    writer.write(self.parser.format_response(response).encode())
-                    await writer.drain()
+                    await self._handle_as_replica(command, writer)
+
         except Exception as e:
             logger.error(f"Error handling client {addr}: {e}")
         finally:
             writer.close()
             await writer.wait_closed()
             logger.info(f"Connection closed: {addr}")
-        # === TODO END ===
+
+    async def _forward_to_primary(self, command, command_str: str, writer: StreamWriter) -> None:
+        """Forward request to the primary node."""
+        target_node = get_primary_node(command.key)
+        logger.debug(f"Forwarding key '{command.key}' to node {target_node}")
+        response_str = await forward_request(target_node, command_str)
+        writer.write((response_str + '\n').encode())
+        await writer.drain()
+
+    async def _handle_as_primary(self, command, command_str: str, writer: StreamWriter) -> None:
+        """Handle request as primary (with replication for writes)."""
+        logger.debug(f"PRIMARY: key '{command.key}' on node {settings.NODE_ID}")
+        response = self._execute_command(command)
+
+        # Replicate writes to replica
+        if command.type in (CommandType.PUT, CommandType.DELETE):
+            replica_node = get_replica_node(command.key)
+            logger.debug(f"Replicating {command.type.name} to replica node {replica_node}")
+            replica_response = await forward_request(replica_node, command_str)
+            logger.debug(f"Replica response: {replica_response}")
+
+            if not replica_response.startswith("OK"):
+                response = Response.error(f"replication failed: {replica_response}")
+
+        writer.write(self.parser.format_response(response).encode())
+        await writer.drain()
+
+    async def _handle_as_replica(self, command, writer: StreamWriter) -> None:
+        """Handle request as replica (no further replication)."""
+        logger.debug(f"REPLICA: key '{command.key}' on node {settings.NODE_ID}")
+        response = self._execute_command(command)
+        writer.write(self.parser.format_response(response).encode())
+        await writer.drain()
 
     def _execute_command(self, command) -> Response:
         """

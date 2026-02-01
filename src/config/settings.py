@@ -56,5 +56,12 @@ class Settings:
         2: 2,
     })
 
+    # Shard to replica node mapping
+    SHARD_REPLICA: dict = field(default_factory=lambda: {
+        0: 2,  
+        1: 0,
+        2: 1,
+    })
+
 # Global settings instance
 settings = Settings()
