@@ -23,6 +23,8 @@ from ..cache.store import KVStore
 from ..config.settings import settings
 from ..protocol.commands import CommandType, Response
 from ..protocol.parser import ProtocolParser
+from ..cluster.hashing import get_primary_node, is_local_key
+from ..cluster.forwarder import forward_request
 
 # Configure logging
 logging.basicConfig(
@@ -71,8 +73,11 @@ class KVServer:
             port: Port number (default from settings)
             store: KVStore instance (creates new one if not provided)
         """
-        self.host = host if host is not None else settings.HOST
-        self.port = port if port is not None else settings.PORT
+        # Get default host and port from cluster config
+        default_host, default_port = settings.CLUSTER_NODES[settings.NODE_ID]
+        
+        self.host = host if host is not None else default_host
+        self.port = port if port is not None else default_port
         self.store = store if store is not None else KVStore()
         self.parser = ProtocolParser()
 
@@ -133,13 +138,24 @@ class KVServer:
                 
                 command = self.parser.parse_request(command_str)
                 self._total_requests += 1
-                
+
                 if command.type == CommandType.QUIT:
                     break
-                
-                response = self._execute_command(command)
-                writer.write(self.parser.format_response(response).encode())
-                await writer.drain()
+
+                # Check if we need to forward this request
+                if command.key and not is_local_key(command.key):
+                    # Forward to the correct node
+                    target_node = get_primary_node(command.key)
+                    logger.debug(f"Forwarding request for key '{command.key}' to node {target_node}")
+                    response_str = await forward_request(target_node, command_str)
+                    writer.write((response_str + '\n').encode())
+                    await writer.drain()
+                else:
+                    # Handle locally
+                    logger.debug(f"Handling locally: key '{command.key}' on node {settings.NODE_ID}")
+                    response = self._execute_command(command)
+                    writer.write(self.parser.format_response(response).encode())
+                    await writer.drain()
         except Exception as e:
             logger.error(f"Error handling client {addr}: {e}")
         finally:

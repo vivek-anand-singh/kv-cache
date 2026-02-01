@@ -39,14 +39,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--host",
         type=str,
-        default=settings.HOST,
+        default=None,
         help="Host address to bind to",
     )
 
     parser.add_argument(
         "--port",
         type=int,
-        default=settings.PORT,
+        default=None,
         help="Port number to listen on",
     )
 
@@ -119,8 +119,9 @@ def main() -> None:
 
     # Log startup info
     logger.info(f"Starting KV-Cache server")
-    logger.info(f"  Host: {args.host}")
-    logger.info(f"  Port: {args.port}")
+    logger.info(f"  Node ID: {settings.NODE_ID}")
+    logger.info(f"  Host: {server.host}")
+    logger.info(f"  Port: {server.port}")
     logger.info(f"  Max keys: {args.max_keys}")
     logger.info(f"  Debug: {args.debug}")
 
