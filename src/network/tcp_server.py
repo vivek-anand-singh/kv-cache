@@ -23,7 +23,7 @@ from ..cache.store import KVStore
 from ..config.settings import settings
 from ..protocol.commands import CommandType, Response
 from ..protocol.parser import ProtocolParser
-from ..cluster.hashing import get_primary_node, is_local_key, get_replica_node, is_replica_node
+from ..cluster.hashing import get_primary_node, is_local_key, get_replica_node
 from ..cluster.forwarder import forward_request
 
 # Configure logging
@@ -135,7 +135,16 @@ class KVServer:
                     response = Response.error("error decoding command")
                     writer.write(self.parser.format_response(response).encode())
                     await writer.drain()
-                
+                    break
+
+                # Check for internal replication request (marked with _REPLICATE prefix)
+                if command_str.startswith("_REPLICATE "):
+                    actual_command_str = command_str[11:]  # Remove "_REPLICATE " prefix
+                    command = self.parser.parse_request(actual_command_str)
+                    self._total_requests += 1
+                    await self._handle_as_replica(command, writer)
+                    continue
+
                 command = self.parser.parse_request(command_str)
                 self._total_requests += 1
 
@@ -144,14 +153,17 @@ class KVServer:
 
                 # Route to appropriate handler
                 is_primary = command.key and is_local_key(command.key)
-                is_replica = command.key and is_replica_node(command.key)
 
-                if command.key and not is_primary and not is_replica:
-                    await self._forward_to_primary(command, command_str, writer)
-                elif is_primary:
+                if is_primary:
                     await self._handle_as_primary(command, command_str, writer)
+                elif command.key:
+                    # Not primary - always forward to primary node
+                    await self._forward_to_primary(command, command_str, writer)
                 else:
-                    await self._handle_as_replica(command, writer)
+                    # No key (e.g., invalid command)
+                    response = self._execute_command(command)
+                    writer.write(self.parser.format_response(response).encode())
+                    await writer.drain()
 
         except Exception as e:
             logger.error(f"Error handling client {addr}: {e}")
@@ -177,7 +189,9 @@ class KVServer:
         if command.type in (CommandType.PUT, CommandType.DELETE):
             replica_node = get_replica_node(command.key)
             logger.debug(f"Replicating {command.type.name} to replica node {replica_node}")
-            replica_response = await forward_request(replica_node, command_str)
+            # Mark as internal replication request with _REPLICATE prefix
+            replica_command = f"_REPLICATE {command_str}"
+            replica_response = await forward_request(replica_node, replica_command)
             logger.debug(f"Replica response: {replica_response}")
 
             if not replica_response.startswith("OK"):
